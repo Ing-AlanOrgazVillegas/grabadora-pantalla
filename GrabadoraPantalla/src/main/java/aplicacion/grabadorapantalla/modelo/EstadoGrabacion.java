@@ -1,5 +1,5 @@
 /*
- * ENUM: LISTO, GRABANDO y PAUSADO
+ * ENUM: LISTO, GRABANDO y DETENIDO
  */
 package aplicacion.grabadorapantalla.modelo;
 
@@ -7,6 +7,8 @@ package aplicacion.grabadorapantalla.modelo;
  *
  * @author Alan
  */
-public class EstadoGrabacion {
-    
+public enum EstadoGrabacion {
+    LISTO,
+    GRABANDO,
+    DETENIENDO
 }
