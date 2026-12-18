@@ -21,31 +21,48 @@ import java.util.concurrent.atomic.AtomicInteger;
  * @author Alan
  */
 public class GrabadoraServicio {
-    
+
     public interface OyenteGrabacion {
         void alCambiarEstado(EstadoGrabacion nuevoEstado);
         void alCapturarFrame(int totalFrames);
         void alOcurrirError(String mensaje, Throwable causa);
     }
-    
+
+    @FunctionalInterface
+    public interface FabricaExportador {
+        ExportadorGrabacion crear(ConfiguracionGrabacion configuracion) throws ExportacionException;
+    }
+
     private final CapturadorPantalla capturador;
-    private final ExportadorGrabacion exportador;
+    private final FabricaExportador fabricaExportador;
     private final OyenteGrabacion oyente;
 
     private final AtomicInteger contadorFrames = new AtomicInteger(0);
     private volatile EstadoGrabacion estadoActual = EstadoGrabacion.LISTO;
     private ScheduledExecutorService scheduler;
     private ConfiguracionGrabacion configuracionActual;
-    
+    private ExportadorGrabacion exportadorActual;
+
     public GrabadoraServicio(
             CapturadorPantalla capturador,
-            ExportadorGrabacion exportador,
+            ExportadorGrabacion exportadorFijo,
+            OyenteGrabacion oyente) {
+        this(
+                capturador,
+                config -> Objects.requireNonNull(exportadorFijo, "El exportador no puede ser nulo."),
+                oyente
+        );
+    }
+
+    public GrabadoraServicio(
+            CapturadorPantalla capturador,
+            FabricaExportador fabricaExportador,
             OyenteGrabacion oyente) {
         this.capturador = Objects.requireNonNull(capturador, "El capturador no puede ser nulo.");
-        this.exportador = Objects.requireNonNull(exportador, "El exportador no puede ser nulo.");
+        this.fabricaExportador = Objects.requireNonNull(fabricaExportador, "La fábrica de exportadores no puede ser nula.");
         this.oyente = oyente; // Puede ser null si no se requiere callback
     }
-    
+
     public synchronized void iniciar(ConfiguracionGrabacion configuracion) {
         Objects.requireNonNull(configuracion, "La configuración no puede ser nula.");
 
@@ -57,8 +74,10 @@ public class GrabadoraServicio {
         this.contadorFrames.set(0);
 
         try {
-            exportador.iniciarSesion(configuracion.getCarpetaSalida());
+            this.exportadorActual = fabricaExportador.crear(configuracion);
+            this.exportadorActual.iniciarSesion(configuracion.getCarpetaSalida());
         } catch (ExportacionException e) {
+            this.exportadorActual = null;
             notificarError("No se pudo iniciar la sesión de exportación.", e);
             cambiarEstado(EstadoGrabacion.LISTO);
             return;
@@ -80,7 +99,7 @@ public class GrabadoraServicio {
                 TimeUnit.MILLISECONDS
         );
     }
-    
+
     public synchronized void detener() {
         if (estadoActual != EstadoGrabacion.GRABANDO) {
             return;
@@ -103,16 +122,19 @@ public class GrabadoraServicio {
         }
 
         try {
-            exportador.finalizarSesion();
+            if (exportadorActual != null) {
+                exportadorActual.finalizarSesion();
+            }
         } catch (ExportacionException e) {
             notificarError("Ocurrió un problema al finalizar la sesión de exportación.", e);
         } finally {
+            exportadorActual = null;
             cambiarEstado(EstadoGrabacion.LISTO);
         }
     }
 
     private void ejecutarCicloCaptura() {
-        if (estadoActual != EstadoGrabacion.GRABANDO || configuracionActual == null) {
+        if (estadoActual != EstadoGrabacion.GRABANDO || configuracionActual == null || exportadorActual == null) {
             return;
         }
 
@@ -122,7 +144,7 @@ public class GrabadoraServicio {
                     siguienteNumero,
                     configuracionActual.getAreaCaptura()
             );
-            exportador.exportarFrame(frame);
+            exportadorActual.exportarFrame(frame);
             notificarFrameCapturado(siguienteNumero);
         } catch (CapturaException | ExportacionException e) {
             notificarError("Error durante la captura/exportación del frame #" + siguienteNumero, e);
@@ -135,9 +157,13 @@ public class GrabadoraServicio {
             scheduler.shutdownNow();
         }
         try {
-            exportador.finalizarSesion();
+            if (exportadorActual != null) {
+                exportadorActual.finalizarSesion();
+            }
         } catch (ExportacionException ignored) {
             // Ya se notificó el error principal al oyente
+        } finally {
+            exportadorActual = null;
         }
         cambiarEstado(EstadoGrabacion.LISTO);
     }
@@ -167,5 +193,9 @@ public class GrabadoraServicio {
 
     public int getTotalFramesCapturados() {
         return contadorFrames.get();
+    }
+
+    public ExportadorGrabacion getExportadorActual() {
+        return exportadorActual;
     }
 }

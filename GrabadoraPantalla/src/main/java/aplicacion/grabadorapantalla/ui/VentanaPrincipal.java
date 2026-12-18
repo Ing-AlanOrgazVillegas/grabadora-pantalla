@@ -1,6 +1,3 @@
-/*
- * Interfaz Swing (botones, ruta, contador)
- */
 package aplicacion.grabadorapantalla.ui;
 
 import aplicacion.grabadorapantalla.captura.CapturadorPantalla;
@@ -9,6 +6,7 @@ import aplicacion.grabadorapantalla.captura.CapturaException;
 import aplicacion.grabadorapantalla.config.ConfiguracionGrabacion;
 import aplicacion.grabadorapantalla.exportacion.ExportadorFramesPng;
 import aplicacion.grabadorapantalla.exportacion.ExportadorGrabacion;
+import aplicacion.grabadorapantalla.exportacion.ExportadorVideoFfmpeg;
 import aplicacion.grabadorapantalla.modelo.EstadoGrabacion;
 import aplicacion.grabadorapantalla.servicio.GrabadoraServicio;
 import java.awt.BorderLayout;
@@ -25,6 +23,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -37,35 +36,54 @@ import javax.swing.JTextField;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 
-/**
- *
- * @author Alan
- */
 public class VentanaPrincipal extends JFrame implements GrabadoraServicio.OyenteGrabacion {
 
+    private enum FormatoSalida {
+        VIDEO_MP4("Video (.mp4 - FFmpeg)"),
+        FRAMES_PNG("Frames (.png)");
+
+        private final String etiqueta;
+
+        FormatoSalida(String etiqueta) {
+            this.etiqueta = etiqueta;
+        }
+
+        @Override
+        public String toString() {
+            return etiqueta;
+        }
+    }
+
     private final GrabadoraServicio servicio;
-    private final ExportadorFramesPng exportadorPng;
 
     private JTextField txtCarpetaSalida;
     private JButton btnExplorar;
     private JSpinner spinnerFps;
+    private JComboBox<FormatoSalida> comboFormato;
     private JButton btnIniciar;
     private JButton btnDetener;
     private JLabel lblEstado;
     private JLabel lblFrames;
     private JTextArea txtLog;
 
+    private ExportadorGrabacion ultimoExportadorUsado;
+
     public VentanaPrincipal() {
-        super("Grabadora de Pantalla - v0.1");
+        super("Grabadora de Pantalla");
         ConfiguracionGrabacion configInicial = ConfiguracionGrabacion.porDefecto();
 
-        this.exportadorPng = new ExportadorFramesPng();
         GrabadoraServicio servicioCreado = null;
-
         try {
             CapturadorPantalla capturador = new CapturadorRobot();
-            ExportadorGrabacion exportador = this.exportadorPng;
-            servicioCreado = new GrabadoraServicio(capturador, exportador, this);
+            GrabadoraServicio.FabricaExportador fabrica = config -> {
+                FormatoSalida formato = obtenerFormatoSeleccionado();
+                ExportadorGrabacion exportador = (formato == FormatoSalida.FRAMES_PNG)
+                        ? new ExportadorFramesPng()
+                        : new ExportadorVideoFfmpeg(config.getFps());
+                this.ultimoExportadorUsado = exportador;
+                return exportador;
+            };
+            servicioCreado = new GrabadoraServicio(capturador, fabrica, this);
         } catch (CapturaException e) {
             JOptionPane.showMessageDialog(
                     this,
@@ -81,15 +99,22 @@ public class VentanaPrincipal extends JFrame implements GrabadoraServicio.Oyente
         actualizarEstadoControles(EstadoGrabacion.LISTO);
     }
 
+    private FormatoSalida obtenerFormatoSeleccionado() {
+        if (comboFormato == null || comboFormato.getSelectedItem() == null) {
+            return FormatoSalida.VIDEO_MP4;
+        }
+        return (FormatoSalida) comboFormato.getSelectedItem();
+    }
+
     private void inicializarComponentes(ConfiguracionGrabacion configInicial) {
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        setMinimumSize(new Dimension(560, 360));
+        setMinimumSize(new Dimension(580, 380));
         setLocationRelativeTo(null);
 
         JPanel panelPrincipal = new JPanel(new BorderLayout(10, 10));
         panelPrincipal.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
-        // Panel superior: configuración básica
+        // Panel superior: configuración
         JPanel panelConfig = new JPanel(new GridBagLayout());
         panelConfig.setBorder(BorderFactory.createTitledBorder("Configuración"));
         GridBagConstraints gbc = new GridBagConstraints();
@@ -130,6 +155,18 @@ public class VentanaPrincipal extends JFrame implements GrabadoraServicio.Oyente
         gbc.weightx = 0;
         panelConfig.add(spinnerFps, gbc);
 
+        gbc.gridx = 0;
+        gbc.gridy = 2;
+        gbc.weightx = 0;
+        panelConfig.add(new JLabel("Formato:"), gbc);
+
+        comboFormato = new JComboBox<>(FormatoSalida.values());
+        comboFormato.setSelectedItem(FormatoSalida.VIDEO_MP4);
+        gbc.gridx = 1;
+        gbc.gridy = 2;
+        gbc.weightx = 0;
+        panelConfig.add(comboFormato, gbc);
+
         // Panel central: estado y log
         JPanel panelCentro = new JPanel(new BorderLayout(6, 6));
         panelCentro.setBorder(BorderFactory.createTitledBorder("Estado de la sesión"));
@@ -140,7 +177,7 @@ public class VentanaPrincipal extends JFrame implements GrabadoraServicio.Oyente
         panelMetricas.add(lblEstado);
         panelMetricas.add(lblFrames);
 
-        txtLog = new JTextArea(7, 40);
+        txtLog = new JTextArea(7, 42);
         txtLog.setEditable(false);
         JScrollPane scrollLog = new JScrollPane(txtLog);
 
@@ -223,13 +260,13 @@ public class VentanaPrincipal extends JFrame implements GrabadoraServicio.Oyente
         );
 
         lblFrames.setText("Frames capturados: 0");
-        agregarLog("Iniciando grabación a " + fps + " FPS...");
+        agregarLog("Iniciando grabación (" + obtenerFormatoSeleccionado() + ") a " + fps + " FPS...");
         servicio.iniciar(config);
     }
 
     private void detenerGrabacion() {
         if (servicio != null) {
-            agregarLog("Deteniendo grabación...");
+            agregarLog("Deteniendo grabación y procesando salida...");
             servicio.detener();
         }
     }
@@ -243,6 +280,7 @@ public class VentanaPrincipal extends JFrame implements GrabadoraServicio.Oyente
         btnExplorar.setEnabled(!grabando && !deteniendo);
         txtCarpetaSalida.setEnabled(!grabando && !deteniendo);
         spinnerFps.setEnabled(!grabando && !deteniendo);
+        comboFormato.setEnabled(!grabando && !deteniendo);
         lblEstado.setText("Estado: " + estado.name());
     }
 
@@ -255,15 +293,31 @@ public class VentanaPrincipal extends JFrame implements GrabadoraServicio.Oyente
     public void alCambiarEstado(EstadoGrabacion nuevoEstado) {
         SwingUtilities.invokeLater(() -> {
             actualizarEstadoControles(nuevoEstado);
-            if (nuevoEstado == EstadoGrabacion.LISTO) {
-                Path carpetaSesion = exportadorPng.getCarpetaSesionActual();
-                if (carpetaSesion != null) {
-                    agregarLog("Sesión guardada en: " + carpetaSesion);
-                } else {
-                    agregarLog("Listo.");
-                }
+            if (nuevoEstado == EstadoGrabacion.DETENIENDO && obtenerFormatoSeleccionado() == FormatoSalida.VIDEO_MP4) {
+                agregarLog("Codificando video con FFmpeg...");
+            } else if (nuevoEstado == EstadoGrabacion.LISTO) {
+                mostrarResultadoSesion();
             }
         });
+    }
+
+    private void mostrarResultadoSesion() {
+        if (ultimoExportadorUsado instanceof ExportadorVideoFfmpeg) {
+            ExportadorVideoFfmpeg expVideo = (ExportadorVideoFfmpeg) ultimoExportadorUsado;
+            Path video = expVideo.getArchivoVideoSalida();
+            if (video != null && video.toFile().exists()) {
+                agregarLog("Video generado en: " + video);
+                return;
+            }
+        } else if (ultimoExportadorUsado instanceof ExportadorFramesPng) {
+            ExportadorFramesPng expPng = (ExportadorFramesPng) ultimoExportadorUsado;
+            Path carpeta = expPng.getCarpetaSesionActual();
+            if (carpeta != null) {
+                agregarLog("Frames guardados en: " + carpeta);
+                return;
+            }
+        }
+        agregarLog("Listo.");
     }
 
     @Override
