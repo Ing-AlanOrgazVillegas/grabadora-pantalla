@@ -11,6 +11,7 @@ import java.time.Instant;
  * @author Alan
  */
 public class FrameCapturado {
+    
     private final int numeroFrame;
     private final Instant timestamp;
     private final BufferedImage imagen;

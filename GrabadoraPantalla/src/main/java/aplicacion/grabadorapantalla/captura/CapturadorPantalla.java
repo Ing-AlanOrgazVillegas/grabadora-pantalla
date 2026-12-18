@@ -3,10 +3,14 @@
  */
 package aplicacion.grabadorapantalla.captura;
 
+import aplicacion.grabadorapantalla.modelo.FrameCapturado;
+import java.awt.Rectangle;
+
 /**
  *
  * @author Alan
  */
-public class CapturadorPantalla {
-    
+public interface CapturadorPantalla {
+
+    FrameCapturado capturar(int numeroFrame, Rectangle areaCaptura) throws CapturaException;
 }
