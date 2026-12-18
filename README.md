@@ -1,0 +1,1 @@
+Este proyecto fue creado para servir como un programa sencillo que grabe la pantalla de la computadora, con una interfaz simple y acciones básicas pero importantes que se buscan al hacer la captura de video.
