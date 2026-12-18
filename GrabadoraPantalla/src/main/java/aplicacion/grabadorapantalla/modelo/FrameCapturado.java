@@ -14,9 +14,14 @@ public class FrameCapturado {
     
     private final int numeroFrame;
     private final Instant timestamp;
+    private final long timestampMonotonoNanos;
     private final BufferedImage imagen;
     
     public FrameCapturado(int numeroFrame, Instant timestamp, BufferedImage imagen) {
+        this(numeroFrame, timestamp, System.nanoTime(), imagen);
+    }
+
+    public FrameCapturado(int numeroFrame, Instant timestamp, long timestampMonotonoNanos, BufferedImage imagen) {
         if (numeroFrame < 1) {
             throw new IllegalArgumentException("El número de frame debe ser mayor o igual a 1.");
         }
@@ -28,6 +33,7 @@ public class FrameCapturado {
         }
         this.numeroFrame = numeroFrame;
         this.timestamp = timestamp;
+        this.timestampMonotonoNanos = timestampMonotonoNanos;
         this.imagen = imagen;
     }
     
@@ -37,6 +43,10 @@ public class FrameCapturado {
 
     public Instant getTimestamp() {
         return timestamp;
+    }
+
+    public long getTimestampMonotonoNanos() {
+        return timestampMonotonoNanos;
     }
 
     public BufferedImage getImagen() {

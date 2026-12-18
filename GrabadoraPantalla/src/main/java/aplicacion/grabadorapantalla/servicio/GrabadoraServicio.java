@@ -12,7 +12,7 @@ import aplicacion.grabadorapantalla.modelo.EstadoGrabacion;
 import aplicacion.grabadorapantalla.modelo.FrameCapturado;
 import java.util.Objects;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -39,7 +39,7 @@ public class GrabadoraServicio {
 
     private final AtomicInteger contadorFrames = new AtomicInteger(0);
     private volatile EstadoGrabacion estadoActual = EstadoGrabacion.LISTO;
-    private ScheduledExecutorService scheduler;
+    private ExecutorService scheduler;
     private ConfiguracionGrabacion configuracionActual;
     private ExportadorGrabacion exportadorActual;
 
@@ -85,19 +85,13 @@ public class GrabadoraServicio {
 
         cambiarEstado(EstadoGrabacion.GRABANDO);
 
-        scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+        scheduler = Executors.newSingleThreadExecutor(r -> {
             Thread hilo = new Thread(r, "hilo-captura-pantalla");
             hilo.setDaemon(true);
             return hilo;
         });
 
-        long intervaloMs = configuracion.calcularIntervaloMillis();
-        scheduler.scheduleWithFixedDelay(
-                this::ejecutarCicloCaptura,
-                0L,
-                intervaloMs,
-                TimeUnit.MILLISECONDS
-        );
+        scheduler.submit(this::bucleCaptura);
     }
 
     public synchronized void detener() {
@@ -110,9 +104,7 @@ public class GrabadoraServicio {
         if (scheduler != null) {
             scheduler.shutdown();
             try {
-                if (!scheduler.awaitTermination(3, TimeUnit.SECONDS)) {
-                    scheduler.shutdownNow();
-                }
+                scheduler.awaitTermination(1, TimeUnit.DAYS);
             } catch (InterruptedException e) {
                 scheduler.shutdownNow();
                 Thread.currentThread().interrupt();
@@ -133,18 +125,35 @@ public class GrabadoraServicio {
         }
     }
 
+    private void bucleCaptura() {
+        long periodoNanos = TimeUnit.SECONDS.toNanos(1) / configuracionActual.getFps();
+        long siguiente = System.nanoTime();
+        while (estadoActual == EstadoGrabacion.GRABANDO && !Thread.currentThread().isInterrupted()) {
+            long restante = siguiente - System.nanoTime();
+            if (restante > 0) {
+                java.util.concurrent.locks.LockSupport.parkNanos(restante);
+                if (Thread.currentThread().isInterrupted()) break;
+            }
+            ejecutarCicloCaptura();
+            siguiente += periodoNanos;
+            // Si captura/codificación excedió el periodo, omite el atraso sin capturar en ráfaga.
+            if (siguiente < System.nanoTime()) siguiente = System.nanoTime() + periodoNanos;
+        }
+    }
+
     private void ejecutarCicloCaptura() {
         if (estadoActual != EstadoGrabacion.GRABANDO || configuracionActual == null || exportadorActual == null) {
             return;
         }
 
-        int siguienteNumero = contadorFrames.incrementAndGet();
+        int siguienteNumero = contadorFrames.get() + 1;
         try {
             FrameCapturado frame = capturador.capturar(
                     siguienteNumero,
                     configuracionActual.getAreaCaptura()
             );
             exportadorActual.exportarFrame(frame);
+            contadorFrames.incrementAndGet();
             notificarFrameCapturado(siguienteNumero);
         } catch (CapturaException | ExportacionException e) {
             notificarError("Error durante la captura/exportación del frame #" + siguienteNumero, e);

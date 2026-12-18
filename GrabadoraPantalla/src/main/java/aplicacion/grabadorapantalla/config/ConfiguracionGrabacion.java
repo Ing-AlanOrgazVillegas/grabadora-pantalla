@@ -15,7 +15,7 @@ import java.util.Objects;
  */
 public class ConfiguracionGrabacion {
     
-    public static final int FPS_POR_DEFECTO = 5;
+    public static final int FPS_POR_DEFECTO = 30;
     public static final int FPS_MINIMO = 1;
     public static final int FPS_MAXIMO = 60;
     

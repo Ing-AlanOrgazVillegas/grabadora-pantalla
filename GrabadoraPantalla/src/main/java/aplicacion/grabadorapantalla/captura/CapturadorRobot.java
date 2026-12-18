@@ -37,11 +37,12 @@ public class CapturadorRobot implements CapturadorPantalla {
         }
 
         try {
+            long timestampMonotono = System.nanoTime();
             BufferedImage imagen = robot.createScreenCapture(areaCaptura);
             if (imagen == null) {
                 throw new CapturaException("La captura devolvió una imagen nula.");
             }
-            return new FrameCapturado(numeroFrame, Instant.now(), imagen);
+            return new FrameCapturado(numeroFrame, Instant.now(), timestampMonotono, imagen);
         } catch (SecurityException e) {
             throw new CapturaException("Permisos insuficientes para capturar la pantalla.", e);
         } catch (RuntimeException e) {
